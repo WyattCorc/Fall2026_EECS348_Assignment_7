@@ -1,0 +1,342 @@
+#include <iostream>
+#include <iomanip>
+#include <string>
+#include <vector>
+#include <sstream>
+#include <algorithm>
+#include <cstdlib>
+#include <mysql_driver.h>
+#include <mysql_connection.h>
+#include <cppconn/statement.h>
+#include <cppconn/prepared_statement.h>
+#include <cppconn/resultset.h>
+#include <cppconn/resultset_metadata.h>
+#include <cppconn/exception.h>
+
+struct DbConfig {
+    std::string host;
+    std::string user;
+    std::string pass;
+    std::string schema;
+};
+
+inline DbConfig promptDbConfig() {
+    DbConfig cfg;
+    std::cout << "Enter MySQL host (default tcp://mysql.eecs.ku.edu:3306): ";
+    std::getline(std::cin, cfg.host);
+    if (cfg.host.empty()) {
+        cfg.host = "tcp://mysql.eecs.ku.edu:3306";
+    }
+
+    std::cout << "Enter MySQL username: ";
+    std::getline(std::cin, cfg.user);
+
+    std::cout << "Enter MySQL password: ";
+    std::getline(std::cin, cfg.pass);
+
+    std::cout << "Enter database/schema name: ";
+    std::getline(std::cin, cfg.schema);
+
+    return cfg;
+}
+
+inline sql::Connection* connectMySql(const DbConfig& cfg) {
+    sql::mysql::MySQL_Driver* driver = sql::mysql::get_mysql_driver_instance();
+    sql::Connection* con = driver->connect(cfg.host, cfg.user, cfg.pass);
+    if (!cfg.schema.empty()) {
+        con->setSchema(cfg.schema);
+    }
+    return con;
+}
+
+inline void printResultSetTable(sql::ResultSet* res) {
+    sql::ResultSetMetaData* meta = res->getMetaData();
+    int colCount = meta->getColumnCount();
+
+    std::vector<std::string> headers(colCount);
+    std::vector<size_t> widths(colCount);
+
+    for (int i = 0; i < colCount; ++i) {
+        headers[i] = meta->getColumnLabel(i + 1);
+        widths[i] = headers[i].size();
+    }
+
+    std::vector<std::vector<std::string>> rows;
+    while (res->next()) {
+        std::vector<std::string> row(colCount);
+        for (int i = 0; i < colCount; ++i) {
+            row[i] = res->isNull(i + 1) ? "NULL" : res->getString(i + 1);
+            widths[i] = std::max(widths[i], row[i].size());
+        }
+        rows.push_back(std::move(row));
+    }
+
+    auto printBorder = [&]() {
+        std::cout << "+";
+        for (int i = 0; i < colCount; ++i) {
+            std::cout << std::string(widths[i] + 2, '-') << "+";
+        }
+        std::cout << "\n";
+    };
+
+    printBorder();
+    std::cout << "|";
+    for (int i = 0; i < colCount; ++i) {
+        std::cout << " " << std::left << std::setw(static_cast<int>(widths[i])) << headers[i] << " |";
+    }
+    std::cout << "\n";
+    printBorder();
+
+    for (const auto& r : rows) {
+        std::cout << "|";
+        for (int i = 0; i < colCount; ++i) {
+            std::cout << " " << std::left << std::setw(static_cast<int>(widths[i])) << r[i] << " |";
+        }
+        std::cout << "\n";
+    }
+    printBorder();
+    std::cout << rows.size() << (rows.size() == 1 ? " row" : " rows") << " in set\n\n";
+}
+
+inline void createFiveTables(sql::Connection* con) {
+    sql::Statement* stmt = con->createStatement();
+    const std::vector<std::string> ddlStatements = {
+        "DROP TABLE IF EXISTS Enrollment",
+        "DROP TABLE IF EXISTS Offering",
+        "DROP TABLE IF EXISTS Course",
+        "DROP TABLE IF EXISTS Faculty",
+        "DROP TABLE IF EXISTS Student",
+        "CREATE TABLE Student ("
+            "StdNo CHAR(11), "
+            "StdFirstName VARCHAR(50), "
+            "StdLastName VARCHAR(50), "
+            "StdCity VARCHAR(50), "
+            "StdState CHAR(2), "
+            "StdZip CHAR(10), "
+            "StdMajor CHAR(6), "
+            "StdClass CHAR(6), "
+            "StdGPA DECIMAL(3,2) DEFAULT 0, "
+            "PRIMARY KEY (StdNo)"
+        ")",
+        "CREATE TABLE Faculty ("
+            "FacNo CHAR(11), "
+            "FacFirstName VARCHAR(30), "
+            "FacLastName VARCHAR(30), "
+            "FacCity VARCHAR(30), "
+            "FacState CHAR(2), "
+            "FacDept CHAR(10), "
+            "FacRank CHAR(4), "
+            "FacSalary DECIMAL(10,2), "
+            "FacSupervisor CHAR(11), "
+            "FacHireDate DATE, "
+            "FacZipCode CHAR(10), "
+            "PRIMARY KEY (FacNo)"
+        ")",
+        "CREATE TABLE Course ("
+            "CourseNo CHAR(6), "
+            "CrsDesc VARCHAR(50), "
+            "CrsUnits INTEGER, "
+            "PRIMARY KEY (CourseNo)"
+        ")",
+        "CREATE TABLE Offering ("
+            "OfferNo INTEGER, "
+            "CourseNo CHAR(6), "
+            "OffTerm CHAR(6), "
+            "OffYear INTEGER, "
+            "OffLocation VARCHAR(30), "
+            "OffTime VARCHAR(10), "
+            "FacNo CHAR(11), "
+            "OffDays CHAR(6) DEFAULT 'MW', "
+            "PRIMARY KEY (OfferNo)"
+        ")",
+        "CREATE TABLE Enrollment ("
+            "OfferNo INTEGER, "
+            "StdNo CHAR(11), "
+            "EnrGrade DECIMAL(3,2), "
+            "PRIMARY KEY (OfferNo, StdNo)"
+        ")"
+    };
+
+    for (const auto& ddl : ddlStatements) {
+        stmt->execute(ddl);
+    }
+    delete stmt;
+}
+inline void runQuery1(sql::Connection* con) {
+    const std::string promptLine = "1. Retrieve all student information for those whose major is 'IS' from the Student table.";
+    const std::string sqlText = "SELECT * FROM Student WHERE StdMajor = 'IS'";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery2(sql::Connection* con) {
+    const std::string promptLine = "2. Retrieve the student numbers (StdNo) of students who have enrolled in more than two courses from the Enrollment table.";
+    const std::string sqlText =
+        "SELECT StdNo FROM Enrollment GROUP BY StdNo HAVING COUNT(*) > 2";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery3(sql::Connection* con) {
+    const std::string promptLine = "3. List the first and last names of all professors from the Faculty table who have been employed for more than 15 years as of 2025, including those hired in 2010 or earlier.";
+    const std::string sqlText =
+        "SELECT FacFirstName, FacLastName FROM Faculty WHERE YEAR(FacHireDate) <= 2010";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery4(sql::Connection* con) {
+    const std::string promptLine = "4. Retrieve all course numbers from the Offering table that were offered in Summer 2020.";
+    const std::string sqlText =
+        "SELECT CourseNo FROM Offering WHERE UPPER(OffTerm) = 'SUMMER' AND OffYear = 2020";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery5(sql::Connection* con) {
+    const std::string promptLine = "5. List the first and last names of all professors from the Faculty table who live in Zip code 98114.";
+    const std::string sqlText =
+        "SELECT FacFirstName, FacLastName FROM Faculty WHERE FacZipCode LIKE '98114%'";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery6(sql::Connection* con) {
+    const std::string promptLine = "6. Retrieve the second-highest GPA from the Student table.";
+    const std::string sqlText =
+        "SELECT MAX(StdGPA) AS SecondHighestGPA FROM Student "
+        "WHERE StdGPA < (SELECT MAX(StdGPA) FROM Student)";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery7(sql::Connection* con) {
+    const std::string promptLine = "7. Retrieve the first and last names of individuals who appear in both the Student and Faculty tables.";
+    const std::string sqlText =
+        "SELECT DISTINCT s.StdFirstName AS FirstName, s.StdLastName AS LastName "
+        "FROM Student s INNER JOIN Faculty f "
+        "ON s.StdFirstName = f.FacFirstName AND s.StdLastName = f.FacLastName";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery8(sql::Connection* con) {
+    const std::string promptLine = "8. Retrieve the student number (StdNo), first and last names, and the number of selected courses from the Student and Enrollment tables.";
+    const std::string sqlText =
+        "SELECT s.StdNo, s.StdFirstName, s.StdLastName, COUNT(e.OfferNo) AS NumCourses "
+        "FROM Student s LEFT JOIN Enrollment e ON s.StdNo = e.StdNo "
+        "GROUP BY s.StdNo, s.StdFirstName, s.StdLastName";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery9(sql::Connection* con) {
+    const std::string promptLine = "9. Retrieve the first and last names of professors, along with their salaries, for the top three highest-paid professors from the Faculty table.";
+    const std::string sqlText =
+        "SELECT FacFirstName, FacLastName, FacSalary "
+        "FROM Faculty ORDER BY FacSalary DESC LIMIT 3";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    sql::ResultSet* res = stmt->executeQuery(sqlText);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery10(sql::Connection* con) {
+    const std::string promptLine = "10. Insert a junior CS student named ALICE SMITH from TOPEKA, KS, Zip 66610-1234, with student number 888-88-8888 and a GPA of 3.85 into the Student table. Then display the updated table using SELECT * FROM Student.";
+    const std::string insertSql =
+        "INSERT INTO Student (StdNo, StdFirstName, StdLastName, StdCity, StdState, StdZip, StdMajor, StdClass, StdGPA) "
+        "VALUES ('888-88-8888', 'ALICE', 'SMITH', 'TOPEKA', 'KS', '66610-1234', 'CS', 'JR', 3.85) "
+        "ON DUPLICATE KEY UPDATE StdFirstName = VALUES(StdFirstName), StdLastName = VALUES(StdLastName), "
+        "StdCity = VALUES(StdCity), StdState = VALUES(StdState), StdZip = VALUES(StdZip), "
+        "StdMajor = VALUES(StdMajor), StdClass = VALUES(StdClass), StdGPA = VALUES(StdGPA)";
+    const std::string selectSql = "SELECT * FROM Student";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    stmt->execute(insertSql);
+    sql::ResultSet* res = stmt->executeQuery(selectSql);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+inline void runQuery12(sql::Connection* con) {
+    const std::string promptLine = "12. Student BOB NORBERT has moved to Overland Park, Kansas (KS). Update the StdCity and StdZip fields in the Student table to reflect this change, and then display the updated table using SELECT * FROM Student.";
+    const std::string updateSql =
+        "UPDATE Student SET StdCity = 'OVERLAND PARK', StdState = 'KS', StdZip = '66212' "
+        "WHERE StdFirstName = 'BOB' AND StdLastName = 'NORBERT'";
+    const std::string selectSql = "SELECT * FROM Student";
+
+    std::cout << promptLine << "\n";
+    sql::Statement* stmt = con->createStatement();
+    stmt->execute(updateSql);
+    sql::ResultSet* res = stmt->executeQuery(selectSql);
+    printResultSetTable(res);
+    delete res;
+    delete stmt;
+}
+int main() {
+    try {
+        DbConfig cfg = promptDbConfig();
+        sql::Connection* con = connectMySql(cfg);
+
+        createFiveTables(con);
+
+        runQuery1(con);
+        runQuery2(con);
+        runQuery3(con);
+        runQuery4(con);
+        runQuery5(con);
+        runQuery6(con);
+        runQuery7(con);
+        runQuery8(con);
+        runQuery9(con);
+        runQuery10(con);
+        runQuery11(con);
+        runQuery12(con);
+
+        delete con;
+        return EXIT_SUCCESS;
+    } catch (sql::SQLException& e) {
+        std::cerr << "MySQL SQLException: " << e.what()
+                  << " (MySQL error code: " << e.getErrorCode()
+                  << ", SQLState: " << e.getSQLState() << ")\n";
+        return EXIT_FAILURE;
+    } catch (const std::exception& e) {
+        std::cerr << "Standard exception: " << e.what() << "\n";
+        return EXIT_FAILURE;
+    }
+}
