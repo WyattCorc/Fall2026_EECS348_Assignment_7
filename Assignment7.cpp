@@ -34,7 +34,10 @@ Run: ./Assignment7.exe
 void printBorder(const std::vector<std::size_t>& widths) {
     std::cout << '+';
     for (std::size_t width : widths) {
-        std::cout << std::string(width + 2, '-') << '+';
+        for (std::size_t i = 0; i < width + 2; ++i) {
+            std::cout << '-';
+        }
+        std::cout << '+';
     }
     std::cout << '\n';
 }
@@ -442,26 +445,6 @@ std::string prompt(const std::string& message) {
     return value;
 }
 
-// Repeats the prompt until an accepted Overland Park ZIP code is entered.
-std::string promptForZip() {
-    const std::vector<std::string> allowed = {
-        "66204", "66207", "66210", "66212", "66213",
-        "66214", "66221", "66223", "66224"};
-
-    std::cout << "Accepted Overland Park ZIP codes:";
-    for (const std::string& zip : allowed) {
-        std::cout << ' ' << zip;
-    }
-    std::cout << '\n';
-
-    while (true) {
-        const std::string zip = prompt("New ZIP code for BOB NORBERT: ");
-        if (std::find(allowed.begin(), allowed.end(), zip) != allowed.end()) {
-            return zip;
-        }
-        std::cout << "Please enter one of the listed ZIP codes.\n";
-    }
-}
 
 int main() {
     try {
@@ -469,7 +452,7 @@ int main() {
         const std::string username = prompt("MySQL username: ");
         // Note: the password is visible while typing (standard C++ cannot hide it).
         const std::string password = prompt("MySQL password (visible): ");
-        const std::string newZip = promptForZip();
+        const std::string newZip = "66204-1234";
 
         sql::mysql::MySQL_Driver* driver =
             sql::mysql::get_mysql_driver_instance();  // do not delete

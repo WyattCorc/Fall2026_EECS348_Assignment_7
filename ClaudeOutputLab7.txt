@@ -452,9 +452,9 @@ std::string promptForZip() {
 int main() {
     try {
         const std::string host = "tcp://mysql.eecs.ku.edu:3306";
-        const std::string username = prompt("MySQL username: ");
+        const std::string username = "PlaceHolder" ;
         // Note: the password is visible while typing (standard C++ cannot hide it).
-        const std::string password = prompt("MySQL password (visible): ");
+        const std::string password = "Placeholder;
         const std::string newZip = promptForZip();
 
         sql::mysql::MySQL_Driver* driver =
