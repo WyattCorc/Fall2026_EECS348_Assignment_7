@@ -3,7 +3,7 @@ Program Name: EECS 348 Assignment 7 - Mysql table modifier
 Description: This program modifies the sql tables contained in assignment7SQLtables.zip and submits queries
 Inputs:File Containing SQL databases
 Outputs:Modified SQL databases, based on the 12 listed changes
-Collaborators: Claude
+Collaborators:
 Other Sources: Claude
 Author: Wyatt Corcoran
 Created: 11/28/2026
@@ -428,6 +428,8 @@ void query12(sql::Connection& connection, const std::string& newZip) {
     std::unique_ptr<sql::PreparedStatement> update(connection.prepareStatement(//Framework to replace the ? with a value
         "UPDATE Student SET StdCity = 'OVERLAND PARK', StdState = 'KS', "
         "StdZip = ? WHERE StdFirstName = 'BOB' AND StdLastName = 'NORBERT'"));//Updates the respective students ZIP
+    update->setString(1, newZip);   // bind the ZIP to the ? placeholder
+    update->executeUpdate();        // actually run the UPDATE
     showStudentTable(connection);//Prints the final student table
 }//end
 
